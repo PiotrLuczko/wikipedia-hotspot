@@ -1,0 +1,18 @@
+[Unit]
+Description=Kiwix Serve - Offline Wikipedia
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+ExecStart=/usr/bin/kiwix-serve --port 8080 --library /var/lib/kiwix/library.xml
+Restart=on-failure
+RestartSec=5
+
+# Resource limits suitable for Pi Zero 2 W
+MemoryMax=200M
+Nice=5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,287 @@
+---
+# Raspberry Pi Zero 2 W - Offline Polish & English Wikipedia Hotspot
+# Targets: Raspberry Pi OS Lite (64-bit) based on Debian Trixie
+# Run: ansible-playbook -i inventory.ini playbook.yml --ask-pass
+
+- name: Configure Wikipedia Captive Portal Hotspot
+  hosts: wiki_pi
+  become: yes
+  vars:
+    zim_dir: "/var/lib/kiwix"
+    ap_ip: "192.168.4.1"
+    zim_files:
+      - url: "https://download.kiwix.org/zim/wikipedia/wikipedia_pl_all_maxi_2025-05.zim"
+        file: "wikipedia_pl_all_maxi_2025-05.zim"
+      - url: "https://download.kiwix.org/zim/wikipedia/wikipedia_en_all_maxi_2025-08.zim"
+        file: "wikipedia_en_all_maxi_2025-08.zim"
+
+  tasks:
+    # ── System Update ──────────────────────────────────────────────
+    - name: Update apt cache
+      apt:
+        update_cache: yes
+        cache_valid_time: 3600
+
+    - name: Upgrade all packages
+      apt:
+        upgrade: dist
+
+    # ── Install Packages ───────────────────────────────────────────
+    - name: Install required packages
+      apt:
+        name:
+          - hostapd
+          - dnsmasq
+          - nginx
+          - kiwix-tools
+        state: present
+
+    # ── Stop services during configuration ─────────────────────────
+    - name: Stop services during setup
+      systemd:
+        name: "{{ item }}"
+        state: stopped
+      loop:
+        - hostapd
+        - dnsmasq
+        - nginx
+      failed_when: false
+
+    # ── NetworkManager: leave wlan0 alone ──────────────────────────
+    # Trixie uses NetworkManager instead of dhcpcd.
+    # We tell NM to not manage wlan0 (hostapd manages it).
+    # Also set dns=default so NM doesn't spawn its own dnsmasq.
+    - name: Deploy NetworkManager config (unmanage wlan0)
+      copy:
+        src: files/unmanage-wlan0.conf
+        dest: /etc/NetworkManager/conf.d/unmanage-wlan0.conf
+        owner: root
+        group: root
+        mode: '0644'
+
+    - name: Restart NetworkManager to apply config
+      systemd:
+        name: NetworkManager
+        state: restarted
+
+    # ── Static IP via systemd-networkd ─────────────────────────────
+    # Replaces dhcpcd.conf which doesn't exist on Trixie.
+    # systemd-networkd coexists with NM - it only manages wlan0.
+    - name: Deploy systemd-networkd config for wlan0
+      copy:
+        src: files/10-wlan0.network
+        dest: /etc/systemd/network/10-wlan0.network
+        owner: root
+        group: root
+        mode: '0644'
+
+    - name: Enable systemd-networkd
+      systemd:
+        name: systemd-networkd
+        enabled: yes
+        state: started
+
+    # ── Deploy hostapd config ──────────────────────────────────────
+    # On Trixie, hostapd systemd unit reads /etc/hostapd/hostapd.conf
+    # directly. /etc/default/hostapd DAEMON_CONF is deprecated.
+    - name: Deploy hostapd configuration
+      copy:
+        src: files/hostapd.conf
+        dest: /etc/hostapd/hostapd.conf
+        owner: root
+        group: root
+        mode: '0644'
+
+    - name: Unmask hostapd service
+      systemd:
+        name: hostapd
+        masked: no
+
+    # ── Deploy dnsmasq config ──────────────────────────────────────
+    - name: Back up original dnsmasq.conf
+      copy:
+        src: /etc/dnsmasq.conf
+        dest: /etc/dnsmasq.conf.orig
+        remote_src: yes
+        force: no
+
+    - name: Deploy dnsmasq configuration
+      copy:
+        src: files/dnsmasq.conf
+        dest: /etc/dnsmasq.conf
+        owner: root
+        group: root
+        mode: '0644'
+
+    # ── Deploy nginx config ────────────────────────────────────────
+    - name: Remove default nginx site
+      file:
+        path: /etc/nginx/sites-enabled/default
+        state: absent
+
+    - name: Deploy captive portal nginx config
+      copy:
+        src: files/captive-portal.nginx
+        dest: /etc/nginx/sites-available/captive-portal
+        owner: root
+        group: root
+        mode: '0644'
+
+    - name: Enable captive portal nginx site
+      file:
+        src: /etc/nginx/sites-available/captive-portal
+        dest: /etc/nginx/sites-enabled/captive-portal
+        state: link
+
+    # ── Download Wikipedia ZIM files ─────────────────────────────
+    - name: Create Kiwix data directory
+      file:
+        path: "{{ zim_dir }}"
+        state: directory
+        owner: www-data
+        group: www-data
+        mode: '0755'
+
+    - name: Check if ZIM files already exist
+      stat:
+        path: "{{ zim_dir }}/{{ item.file }}"
+      loop: "{{ zim_files }}"
+      register: zim_stats
+
+    - name: Download Wikipedia ZIM files (this will take a long time)
+      get_url:
+        url: "{{ item.item.url }}"
+        dest: "{{ zim_dir }}/{{ item.item.file }}"
+        owner: www-data
+        group: www-data
+        mode: '0644'
+        timeout: 86400
+      loop: "{{ zim_stats.results }}"
+      when: not item.stat.exists
+      loop_control:
+        label: "{{ item.item.file }}"
+
+    # ── Create Kiwix library ──────────────────────────────────────
+    - name: Remove old library XML to rebuild it
+      file:
+        path: "{{ zim_dir }}/library.xml"
+        state: absent
+
+    - name: Add ZIM files to Kiwix library
+      command: >
+        kiwix-manage {{ zim_dir }}/library.xml add {{ zim_dir }}/{{ item.file }}
+      loop: "{{ zim_files }}"
+      loop_control:
+        label: "{{ item.file }}"
+
+    - name: Set library file ownership
+      file:
+        path: "{{ zim_dir }}/library.xml"
+        owner: www-data
+        group: www-data
+        mode: '0644'
+
+    # ── Deploy kiwix systemd service ───────────────────────────────
+    - name: Deploy kiwix systemd service
+      copy:
+        src: files/kiwix.service
+        dest: /etc/systemd/system/kiwix.service
+        owner: root
+        group: root
+        mode: '0644'
+      notify: reload systemd
+
+    # ── Memory Optimization ────────────────────────────────────────
+    # Trixie uses rpi-swap with zram by default (compresses swap in
+    # RAM). This is better than dphys-swapfile for SD card longevity
+    # and actually increases effective memory on 512 MB Pi Zero 2 W.
+    # We leave rpi-swap defaults - no configuration needed.
+
+    - name: Disable unnecessary services
+      systemd:
+        name: "{{ item }}"
+        state: stopped
+        enabled: no
+      loop:
+        - bluetooth
+        - hciuart
+        - avahi-daemon
+        - triggerhappy
+      failed_when: false
+
+    # ── IP Forwarding (not needed, ensure it's off) ────────────────
+    - name: Ensure IP forwarding is disabled
+      sysctl:
+        name: net.ipv4.ip_forward
+        value: '0'
+        state: present
+        reload: yes
+
+    # ── Enable and Start Services ──────────────────────────────────
+    - name: Enable services at boot
+      systemd:
+        name: "{{ item }}"
+        enabled: yes
+      loop:
+        - hostapd
+        - dnsmasq
+        - nginx
+        - kiwix
+
+    - name: Start services
+      systemd:
+        name: "{{ item }}"
+        state: started
+      loop:
+        - hostapd
+        - dnsmasq
+        - nginx
+        - kiwix
+
+    # ── Reboot ─────────────────────────────────────────────────────
+    - name: Reboot the Pi
+      reboot:
+        reboot_timeout: 120
+        msg: "Rebooting to apply Wikipedia Hotspot configuration"
+
+    - name: Wait for services after reboot
+      systemd:
+        name: "{{ item }}"
+        state: started
+      loop:
+        - hostapd
+        - dnsmasq
+        - nginx
+        - kiwix
+
+    - name: Verify Kiwix is responding
+      uri:
+        url: "http://localhost:8080/"
+        return_content: no
+        status_code: 200
+      register: kiwix_check
+      retries: 5
+      delay: 5
+      until: kiwix_check.status == 200
+
+    - name: Verify nginx redirect
+      uri:
+        url: "http://localhost/"
+        follow_redirects: none
+        status_code: 302
+      register: nginx_check
+
+    - name: Display success message
+      debug:
+        msg: |
+          Wikipedia Hotspot is ready!
+          Kiwix serving on port 8080: {{ kiwix_check.status == 200 }}
+          nginx redirecting on port 80: {{ nginx_check.status == 302 }}
+
+          Connect to WiFi network "Wikipedia" from any device.
+          The captive portal will automatically open Wikipedia (PL + EN).
+
+  handlers:
+    - name: reload systemd
+      systemd:
+        daemon_reload: yes

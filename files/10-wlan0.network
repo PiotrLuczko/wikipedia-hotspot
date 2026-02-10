@@ -1,0 +1,8 @@
+# systemd-networkd config: static IP for wlan0 (AP interface)
+# Replaces dhcpcd which is no longer available on Trixie
+
+[Match]
+Name=wlan0
+
+[Network]
+Address=192.168.4.1/24

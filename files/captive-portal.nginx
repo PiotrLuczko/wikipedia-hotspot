@@ -1,0 +1,35 @@
+# nginx captive portal configuration
+# Catches all HTTP requests and redirects to Kiwix
+
+server {
+    listen 80 default_server;
+    server_name _;
+
+    # Android captive portal detection
+    location /generate_204 {
+        return 302 http://192.168.4.1:8080/;
+    }
+
+    # iOS/macOS captive portal detection
+    location /hotspot-detect.html {
+        return 302 http://192.168.4.1:8080/;
+    }
+
+    # Windows captive portal detection
+    location /connecttest.txt {
+        return 302 http://192.168.4.1:8080/;
+    }
+    location /ncsi.txt {
+        return 302 http://192.168.4.1:8080/;
+    }
+
+    # Firefox captive portal detection
+    location /success.txt {
+        return 302 http://192.168.4.1:8080/;
+    }
+
+    # Redirect everything else to Kiwix
+    location / {
+        return 302 http://192.168.4.1:8080/;
+    }
+}
