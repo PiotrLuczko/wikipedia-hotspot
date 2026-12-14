@@ -201,22 +201,6 @@ already exists. All config files are overwritten cleanly.
 ansible-playbook -i inventory.ini playbook.yml --ask-pass
 ```
 
-## Project Files
-
-```
-wikipedia-hotspot/
-├── inventory.ini                  # Pi's IP address (edit this)
-├── playbook.yml                   # Main Ansible playbook
-├── README.md                      # This file
-└── files/
-    ├── hostapd.conf               # WiFi AP: open "Wikipedia", ch 6
-    ├── dnsmasq.conf               # DNS/DHCP: wildcard -> 192.168.4.1
-    ├── captive-portal.nginx       # nginx: port 80 -> redirect to :8080
-    ├── kiwix.service              # systemd: kiwix-serve on :8080
-    ├── unmanage-wlan0.conf        # NetworkManager: ignore wlan0
-    └── 10-wlan0.network           # systemd-networkd: static IP
-```
-
 ## Trixie-Specific Notes
 
 This playbook targets **Raspberry Pi OS Lite (64-bit)** based on
