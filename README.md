@@ -235,3 +235,14 @@ older guides:
 Modern HTTPS sites will show certificate errors since we can't
 intercept TLS. This is expected — the captive portal popup uses HTTP,
 and all Kiwix navigation stays on HTTP.
+
+## Tests
+
+The tests check that the playbook and the files it deploys agree with each other: the Pi's
+address, the Kiwix port, the Wi-Fi interface and the DHCP pool. On every push GitHub Actions
+also runs `ansible-playbook --syntax-check`, `dnsmasq --test` and `nginx -t` on them.
+
+```bash
+pip install pyyaml
+python3 -m unittest discover -s tests -t .
+```
