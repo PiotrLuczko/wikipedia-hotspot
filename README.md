@@ -4,6 +4,10 @@ A portable offline Wikipedia hotspot. Connect to the open WiFi network
 "Wikipedia" and a captive portal automatically opens Polish Wikipedia
 served by Kiwix. No internet required after setup.
 
+Kiwix's own ready-made answer to this is [Kiwix Hotspot](https://get.kiwix.org/en/solutions/hotspots/kiwix-hotspot/),
+a Raspberry Pi 5 device with its own system and an admin panel. This is a minimal do-it-yourself
+take on the idea: a Raspberry Pi Zero 2 W, stock Raspberry Pi OS and one Ansible playbook.
+
 ## How It Works
 
 ```
